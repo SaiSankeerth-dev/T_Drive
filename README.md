@@ -7,6 +7,7 @@
     Per-file AES-256-CBC encryption · Parallel resumable uploads up to 50 GB · Shared Drives · Docs/Sheets/Slides · TOTP 2FA · Installable PWA
   </p>
   <p>
+    <a href="https://t-drive-ten.vercel.app"><strong>Live Frontend (Vercel)</strong></a> ·
     <a href="#demo-video">Demo Video</a> ·
     <a href="#features">Features</a> ·
     <a href="#architecture">Architecture</a> ·
