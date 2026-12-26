@@ -1,319 +1,149 @@
-# ![MyDrive Homepage](https://github.com/subnub/myDrive/blob/master/github_images/homepage.png?raw=true)
-
-
 <div align="center">
-  <a href="https://github.com/subnub/myDrive/stargazers"><img alt="GitHub Repo stars" src="https://img.shields.io/github/stars/subnub/myDrive?label=myDrive"></a>
-  <a href="https://github.com/subnub/myDrive/issues"><img alt="Issues" src="https://img.shields.io/github/issues/subnub/myDrive" /></a>
-  <a href="https://github.com/subnub/myDrive/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/subnub/myDrive"></a>
-  <a href="https://github.com/subnub/myDrive/graphs/contributors"><img alt="Contributors" src="https://img.shields.io/github/contributors/subnub/myDrive" /></a>
+  <img src="public/favicon.svg" alt="T-Drive Logo" width="76" height="76" />
+  <h1>T-Drive</h1>
+  <p><strong>Self-hosted, Google Drive–style encrypted cloud storage backed by Telegram.</strong></p>
+  <p>
+    Built with <strong>Rust (Axum)</strong>, <strong>MongoDB</strong>, and <strong>React + TypeScript + Vite</strong>.<br/>
+    Per-file AES-256-CBC encryption · Parallel resumable uploads up to 50 GB · Shared Drives · Docs/Sheets/Slides · TOTP 2FA · Installable PWA
+  </p>
+  <p>
+    <a href="#demo-video">Demo Video</a> ·
+    <a href="#features">Features</a> ·
+    <a href="#architecture">Architecture</a> ·
+    <a href="#deploy-on-vercel">Vercel Deploy</a> ·
+    <a href="#self-hosting-full-stack">Self-Hosting</a> ·
+    <a href="#security">Security</a>
+  </p>
 </div>
-
-<div align="center">
-  <h1>☁️ MyDrive</h1>
-  <strong>Open Source cloud file storage server (Similar To Google Drive)</strong>
-  <p>Host myDrive on your own server or trusted platform and then access myDrive through your web browser. MyDrive uses mongoDB to store file/folder metadata, and supports multiple databases to store the file chunks, such as Amazon S3, or the Filesystem.</p>
-
-  <a href="https://mydrive-storage.com/">Website</a>
-  <span> | </span>
-  <a href="http://143.244.181.219:3000/">Live demo</a>
-</div>
-
-## 🔍 Index
-
-- [Features](#features)
-- [Tech stack](#tech-stack)
-- [Running](#running)
-  - [Docker](#docker)
-  - [Non-Docker](#non-docker)
-- [Common installation issues](#common-installation-issues)
-- [Screenshots](#screenshots)
-- [Video](#video)
-- [Live demo](#live-demo)
-- [Feature requests/bug reports](#bugs)
-- [Updating from a previous version of myDrive](#updating)
-- [Known issues and future improvments](#known-issues)
-
-<span id="features"></span>
-
-## ⭐️ Features
-
-- Upload Files
-- Download Files
-- Upload Folders
-- Download Folders (Automatically converts to zip)
-- Multiple DB Support (Amazon S3, Filesystem)
-- Photo, Video Viewer and Media Gallery
-- Generated Photo And Video Thumbnails
-- File Sharing
-- PWA Support
-- AES256 Encryption
-- Service Worker
-- Mobile Support
-- Docker
-- Email Verification
-- JWT (Access and Refresh Tokens)
-
-<span id="tech-stack"></span>
-
-## 👨‍🔬 Tech Stack
-
-- React
-- Typescript
-- Node.js
-- Express
-- MongoDB
-- Vite
-- Jest
-
-<span id="running"></span>
-
-## Running
-
-<span id="docker"></span>
-
-### 🐳 Docker
-
-> [!IMPORTANT]
-> Requirements
-> - Docker
-> - MongoDB (optional, comes with `docker-compose.yml`)
-
-#### **Docker Compose**
-
-1. Make folder for docker-compose.yml and env file.
-2. Copy [`docker-compose.yml`](./docker-compose.yml) and [`.env.example`](./.env.example) to your directory.
-3. Rename `.env.example` to `.env` and fill in / change the values.
-4. Run the following command:
-
-```sh
-docker compose up -d
-```
-5. Access the app at `http://localhost:3000` 
 
 ---
 
-#### **Docker Run**
+<a id="demo-video"></a>
 
-1. Pull the image
+## 🎬 Demo Video
 
-```sh
-docker pull kylehoell/mydrive:latest
+- **Launch Demo (1080p MP4, 20 s):** [github_images/tdrive-demo.mp4](github_images/tdrive-demo.mp4) *(rendered with HyperFrames using real T-Drive UI captures)*
+
+### Real UI Screenshots
+
+| Storage Breakdown (`132,667` active files) | Vault Backup & Account Audit Log |
+| :---: | :---: |
+| ![T-Drive Storage](github_images/tdrive-storage.png) | ![T-Drive Settings](github_images/tdrive-settings.png) |
+
+| Clean Home Workspace |
+| :---: |
+| ![T-Drive Home](github_images/tdrive-home.png) |
+
+---
+
+<a id="features"></a>
+
+## ✨ Key Features
+
+- **Unlimited Telegram-Backed Storage (Encrypted):**
+  - Per-file **AES-256-CBC** encryption with **SHA-256** integrity verification and crypto-shredding on permanent delete.
+  - Automatic tombstone tracking for Telegram's 48-hour Bot API deletion limit.
+  - Content-addressed SHA-256 deduplication and small-file packing.
+- **Parallel Resumable Uploads & Streaming Downloads:**
+  - Out-of-order `per-part-cbc` resumable uploads up to **50 GB** per file with 6× parallel browser chunk workers and 8×/16× dynamic Telegram concurrency.
+  - Parallel download prefetching (8× cloud / 16× Local Bot API) and server-persisted one-time interrupted-upload notifications.
+  - Optional self-hosted **Local Bot API Server** ([`docker-compose.local-bot-api.yml`](docker-compose.local-bot-api.yml)) raises chunk size from **19 MB → 256 MB**.
+- **Full Drive Experience:**
+  - Folders, previews & media carousel, sharing links, collaborator roles, comments, Trash (30-day auto-purge), Spam, Projects, Storage breakdown, and team **Shared Drives** (`/shared-drives`).
+  - Compound MongoDB indexing + 5-minute mutation-invalidated `storage_summary_cache` for large vaults (`132,667+` files).
+- **Built-In Editors & Office Interop:**
+  - Docs, Sheets, Slides, Forms, Drawings, and Vids with zero-dependency **`.docx` / `.xlsx` / `.pptx`** import/export (with decompression-bomb limits).
+  - Live SSE co-editing in Docs, Sheets, and debounced Slides.
+- **Version History & Streaming ZIP Exports:**
+  - Keeps up to **100** auto-retained versions with **"Keep forever"** pinning and stale search-index cleanup on restore.
+  - Temp-file-backed streaming ZIP exports up to **5,000 files / 4 GB**.
+- **Full-Vault Search, PDF Indexing & Optional AI / OCR:**
+  - MongoDB `$text` search over UTF-8 files & pure-Rust `flate2` PDF text extraction, plus Levenshtein fuzzy filename fallback.
+  - Optional **Gemini 2.5 Flash** Q&A (`Ask T-Drive`) and Vision OCR (`POST /file-service/search/ocr/:id`) when `GEMINI_API_KEY` is set.
+- **Telegram Bot Inbox & Desktop Two-Way Sync:**
+  - Interactive bot commands (`/start`, `/help`, `/stats`, `/recent`, `/search`, `/mkdir`, `/get`) and `#folder` media auto-ingest restricted strictly to your configured vault `chat_id`.
+  - Upgraded Python CLI sync (`--two-way` sync, SHA-256 skip, `(conflict <stamp>)` copies, and Ransomware Anomaly Guard).
+- **Installable PWA:**
+  - Offline-shell service worker ([`public/sw.js`](public/sw.js)), [`manifest.json`](public/manifest.json) with `share_target`, and in-app install prompt.
+
+---
+
+<a id="architecture"></a>
+
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+  U["Browser / Installable PWA (React + Vite)"] -->|"HTTPS / Cookies / CSRF Guard"| API["Rust Backend (Axum)"]
+  API -->|"Metadata, Audit Log, $text Index"| DB["MongoDB"]
+  API -->|"AES-256-CBC Encrypted Parts"| TG["Telegram Bot API (Cloud or Local)"]
+  API -.->|"Optional x-goog-api-key"| AI["Gemini 2.5 Flash (Q&A & OCR)"]
 ```
 
-2. Run the image
+| Layer | Technology | Entry Point |
+| :--- | :--- | :--- |
+| **Frontend** | React 18, TypeScript, Vite, Tailwind CSS | `src/components/TDrive/`, [`vercel.json`](vercel.json) |
+| **Backend** | Rust, Axum 0.7, Tokio, Reqwest, AES/CBC/SHA-256 | [`backend-rust/`](backend-rust/), [`backend-rust/Dockerfile`](backend-rust/Dockerfile) |
+| **Database** | MongoDB 8 (metadata, users, versions, `$text` index, audit log) | `MONGODB_URL` |
+| **Blob Storage** | Telegram Bot API (or optional Local Bot API) | [`docker-compose.local-bot-api.yml`](docker-compose.local-bot-api.yml) |
 
-Using `.env` file. Copy the `.env.example` file and fill in the values.
+---
 
-```sh
-docker run -d \
-  -p 3000:3000 \
-  --env-file ./.env \
-  -v /path/example/mydrive/data/:/data/ \
-  -v /path/example/mydrive/temp/:/temp/ \
-  --name mydrive \
-  kylehoell/mydrive:latest
+<a id="deploy-on-vercel"></a>
+
+## ▲ Deploy Frontend on Vercel
+
+The repository includes [`vercel.json`](vercel.json) pre-configured to build `dist-frontend/` with SPA routing and security headers.
+
+1. Import `SaiSankeerth-dev/T_Drive` in Vercel.
+2. Build settings (auto-loaded from `vercel.json`):
+   - **Framework Preset:** `Vite`
+   - **Build Command:** `npm run build:frontend`
+   - **Output Directory:** `dist-frontend`
+3. Set **`VITE_BACKEND_URL`** to your deployed Rust backend HTTPS URL (e.g., `https://tdrive-api.example.com`) so the live frontend connects to your real MongoDB + Telegram vault.
+   *(Note: Vercel hosts the static frontend SPA; host the stateful Rust Axum backend + MongoDB with Docker/Render/Railway/Fly or your own server using [`backend-rust/Dockerfile`](backend-rust/Dockerfile).)*
+
+---
+
+<a id="self-hosting-full-stack"></a>
+
+## 🐳 Self-Hosting (Full Stack: Rust Backend + MongoDB)
+
+```bash
+git clone https://github.com/SaiSankeerth-dev/T_Drive.git
+cd T_Drive
+cp .env.example .env
+# Fill in TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, KEY, PASSWORD_ACCESS, PASSWORD_REFRESH, PASSWORD_COOKIE
+docker compose -f docker-compose.tdrive.yml up -d --build
 ```
 
-Or directly pass in the environment variables
+### Optional: Local Telegram Bot API Server (256 MB Chunks)
+1. Get free `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` from https://my.telegram.org.
+2. Add them (plus `TELEGRAM_API_BASE=http://host.docker.internal:8081`) to `.env`.
+3. Run:
+   ```bash
+   docker compose --env-file .env -f docker-compose.local-bot-api.yml up -d
+   ```
 
-```sh
-docker run -d \
-  -p 3000:3000 \
-  -e MONGODB_URL=mongodb://127.0.0.1:27017/mydrive \
-  -e DB_TYPE=fs \
-  -e PASSWORD_ACCESS=secretaccesspassword \
-  -e PASSWORD_REFRESH=secretrefreshpassword \
-  -e PASSWORD_COOKIE=secretcookiepassword \
-  -e KEY=encryptionkey \
-  -e VIDEO_THUMBNAILS_ENABLED=true \
-  -e TEMP_VIDEO_THUMBNAIL_LIMIT=5000000000 \
-  -v /path/example/mydrive/data/:/data/ \
-  -v /path/example/mydrive/temp/:/temp/ \
-  --name mydrive \
-  kylehoell/mydrive:latest
-```
+### Optional: Gemini 2.5 Flash OCR & AI Q&A
+Add `GEMINI_API_KEY=...` to `.env` (never commit `.env`). Sent strictly via the `x-goog-api-key` header (never in URLs).
 
-3. Access the app at `http://localhost:3000`
+---
 
-<span id="non-docker"></span>
+<a id="security"></a>
 
-### 💻 Non - Docker
+## 🔒 Security Highlights
 
-> [!IMPORTANT]
-> Requirements
-> - Node.js (20 Recommended)
-> - MongoDB (Unless using a service like Atlas)
-> - FFMPEG (Optional, used for video thumbnails)
-> - build-essential package (If using linux)
+- **RFC 6238 TOTP 2FA**, recovery codes, and token-version-invalidating password reset.
+- **CSRF Origin Guard**, strict **CSP** headers, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, and `Cache-Control: no-store, must-revalidate` on HTML.
+- **Vault Metadata Backup & Verification** (`GET /file-service/vault/backup` + `POST /file-service/vault/backup/verify`, 32 MB limit, SHA-256 envelope).
+- **Account Audit Log** with formula-injection-safe CSV export.
+- **Strict Telegram Bot Chat Isolation:** Bot commands and `/get` only respond to the configured vault `chat_id`, with sanitized filenames on ingestion.
+- **Safe Office Import:** Streaming decompression limits (100 entries / 4 MB per entry / 16 MB total) prevent browser ZIP-bomb DoS.
 
-1. Install dependencies
+---
 
-```sh
-npm install
-```
+## Credits & License
 
-2. Create Environment Variables
-
-You can find enviroment variable examples under: <br />  
-[`backend/config`](backend/config) -> Backend Enviroment Variables  
-[`src/config`](src/config) -> Frontend Enviroment Variables
-
-Simply remove the .example from the end of the filename, and fill in the values.  
-> Note: In most cases you will only have to change FE enviroment variables for development purposes.
-
-3. Run the build command
-
-```sh
-npm run build
-```
-
-4. Start the server
-
-```sh
-npm run start
-```
-
-<span id="common-installation-issues"></span>
-
-#### Possible installation issues
-
-Make issue
-
-```sh
-npm error gyp ERR! stack Error: not found: make
-```
-
-This is because you do not have the build essentials installed which is required for Linux. You can install them by running the following command:
-
-```sh
-sudo apt-get install build-essential
-```
-
-Memory issue
-
-```sh
-Aborted (core dumped)
-```
-
-When running the `npm run build` command it may take more memory than node allows by default. You will get the above error in such a case. To fix this, you can run the following command instead when building:
-
-```sh
-NODE_OPTIONS="--max-old-space-size=4096" npm run build
-```
-
-You can read more about this issue [here](https://stackoverflow.com/questions/38558989/node-js-heap-out-of-memory).
-
-<span id="docker"></span>
-
-<span id="screenshots"></span>
-
-## 📸 Screenshots
-
-Modern and colorful design
-![MyDrive Design](https://github.com/subnub/myDrive/blob/master/github_images/homepage.png?raw=true)
-
-Upload Files
-![MyDrive Upload](https://github.com/subnub/myDrive/blob/master/github_images/upload.png?raw=true)
-
-Download Files
-![MyDrive Upload](https://github.com/subnub/myDrive/blob/master/github_images/download.png?raw=true)
-
-Image Viewer
-![Image Viewer](https://github.com/subnub/myDrive/blob/master/github_images/image-viewer.png?raw=true)
-
-Video Viewer
-![Video Viewer](https://github.com/subnub/myDrive/blob/master/github_images/video-viewer.png?raw=true)
-
-Media Gallery
-![Search](https://github.com/subnub/myDrive/blob/master/github_images/media-viewer.png?raw=true)
-
-Share Files
-![Share](https://github.com/subnub/myDrive/blob/master/github_images/share.png?raw=true)
-
-Search For Files/Folders
-![Search](https://github.com/subnub/myDrive/blob/master/github_images/search.png?raw=true)
-
-Move File/Folders
-![Move](https://github.com/subnub/myDrive/blob/master/github_images/move.png?raw=true)
-
-Multi-select
-![Multi-select](https://github.com/subnub/myDrive/blob/master/github_images/multiselect.png?raw=true)
-
-Custom context menu
-![Context menu](https://github.com/subnub/myDrive/blob/master/github_images/context.png?raw=true)
-
-Trash
-![Trash](https://github.com/subnub/myDrive/blob/master/github_images/trash.png?raw=true)
-
-<span id="video"></span>
-
-## 🎥 Video
-
-I created a short YouTube video, showing off myDrives design and features:
-
-[![myDrive 4 (open source Google Drive alternative) - UI and feature overview
-](https://github.com/subnub/myDrive/blob/master/github_images/youtube-video.jpeg?raw=true)](https://www.youtube.com/watch?v=IqmTvAFBszg "myDrive 4 (open source Google Drive alternative) - UI and feature overview
-")
-
-<span id="live-demo"></span>
-
-## 🕹️ Live demo
-
-[Demo](http://143.244.181.219:3000/)
-
-Note: Creating, deleting and other features are disabled in the demo. Also the service worker is not enabled in the demo, images thumbnails are not cached because of this.
-
-Also this is just a 512mb RAM droplet go easy on her.
-
-<span id="bugs"></span>
-
-## 👾 Bug reports and feature requests
-
-Please only open issues for actual bugs, feature requests or discussions should happen in Discussions or via my email.
-
-Contact Email: kyle.hoell@gmail.com
-
-<span id="updating"></span>
-
-## ⬆️ Updating from a previous version of myDrive
-
-If you are upgrading from myDrive 3 there is some data migration and scripts you must run for myDrive 4 to work properly.
-
-> Run the migration script <br />
-> Note: Make sure you have env variables set
-
-```sh
-npm run migrate-to-mydrive4
-```
-
-Also, if you are updating from myDrive 3, or if you did not have video thumbnails enabled and would like to enable them now you can do so by running the following command:<br />
-Note: Make sure you have video thumbnails enabled in your env variables and FFMPEG installed.
-
-```sh
-npm run create-video-thumbnails
-```
-
-<span id="known-issues"></span>
-
-## 🔮 Known issues and future improvments
-
-#### Issues
-
-- Video streaming does not always work, especially on Safari.
-- PWA downloads does not work on iOS (This may be a current iOS limitation and not a myDrive issue).
-- Upload folder will sometimes fail on complex folder structures.
-- Generating video thumbnails with the default method will often fail, requiring the whole file to be downloaded to temporary storage and then the thumbnail generated from that.
-
-#### Future improvments
-
-- OIDC Support (Top priority)
-- Option to disable encryption
-- File sync from a local device
-- An alternative to using mongoDB
-- Dark mode
-- Enhance service worker, currently only caches thumbnails. This includes potentially adding offline support.
-- Typescript type cleanup
-- Better error handling
-- Logging
-- More test coverage (currently only basic backend tests)
-- Some tailwind classes still need some slight tweaking
+Originally forked from [subnub/myDrive](https://github.com/subnub/myDrive) and extended with the Rust (Axum) Telegram-backed engine, T-Drive UI, security hardening, and feature suite.  
+Licensed under **GNU General Public License v3.0** ([`LICENSE`](LICENSE)).

@@ -53,19 +53,19 @@ const SearchBar = memo(() => {
     setShowSuggestions(false);
     if (isMedia) {
       if (searchText.length) {
-        navigate(`/search-media/${searchText}`);
+        navigate(`/search-media/${encodeURIComponent(searchText)}`);
       } else {
         navigate("/media");
       }
     } else if (isTrash) {
       if (searchText.length) {
-        navigate(`/search-trash/${searchText}`);
+        navigate(`/search-trash/${encodeURIComponent(searchText)}`);
       } else {
         navigate("/trash");
       }
     } else {
       if (searchText.length) {
-        navigate(`/search/${searchText}`);
+        navigate(`/search/${encodeURIComponent(searchText)}`);
       } else {
         navigate("/home");
       }

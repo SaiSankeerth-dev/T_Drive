@@ -27,21 +27,107 @@
 }
 
 .Toastify__progress-bar--success {
-  background-color: #3c85ee !important;
+  background-color: #0B57D0 !important;
 }
 
 .--toastify-color-transparent .Toastify__toast-icon {
-  background-color: #3c85ee !important;
+  background-color: #0B57D0 !important;
 }
 
 .Toastify__toast--success .Toastify__icon svg path {
-  fill: #3c85ee !important;
+  fill: #0B57D0 !important;
 }
 
 :root {
-  --toastify-icon-color-success: #3c85ee !important;
+  --toastify-icon-color-success: #0B57D0 !important;
 }
 
 .disable-force-touch {
   -webkit-touch-callout: none;
+}
+
+/* Google Drive-inspired Dark Mode for T-Drive */
+html.tdrive-dark,
+html.tdrive-dark body {
+  background-color: #131314 !important;
+  color: #E3E3E3 !important;
+  color-scheme: dark;
+}
+
+html.tdrive-dark .bg-\[\#F8FAFD\],
+html.tdrive-dark .bg-\[\#F0F4F9\] {
+  background-color: #131314 !important;
+}
+
+html.tdrive-dark .bg-white {
+  background-color: #1E1F20 !important;
+}
+
+html.tdrive-dark .bg-\[\#E9EEF6\],
+html.tdrive-dark .bg-\[\#EDF2FA\] {
+  background-color: #282A2C !important;
+}
+
+html.tdrive-dark .bg-\[\#C2E7FF\] {
+  background-color: #004A77 !important;
+  color: #C2E7FF !important;
+}
+
+html.tdrive-dark .bg-\[\#D3E3FD\] {
+  background-color: #0842A0 !important;
+  color: #E3E3E3 !important;
+}
+
+html.tdrive-dark .text-\[\#1F1F1F\],
+html.tdrive-dark .text-\[\#001D35\] {
+  color: #E3E3E3 !important;
+}
+
+html.tdrive-dark .text-\[\#444746\] {
+  color: #C4C7C5 !important;
+}
+
+html.tdrive-dark .text-\[\#0B57D0\] {
+  color: #A8C7FA !important;
+}
+
+html.tdrive-dark .border-\[\#E1E5EA\],
+html.tdrive-dark .border-\[\#E1E5EA\]\/70,
+html.tdrive-dark .border-\[\#C4C7C5\],
+html.tdrive-dark .border-\[\#747775\] {
+  border-color: #444746 !important;
+}
+
+html.tdrive-dark input,
+html.tdrive-dark select,
+html.tdrive-dark textarea {
+  background-color: #282A2C !important;
+  color: #E3E3E3 !important;
+}
+
+html.tdrive-dark .bg-white\/95,
+html.tdrive-dark .bg-white\/90 {
+  background-color: rgba(30, 31, 32, 0.95) !important;
+}
+
+html.tdrive-dark .bg-\[\#F4F0FA\],
+html.tdrive-dark .bg-\[\#E0F2F1\],
+html.tdrive-dark .bg-\[\#FEF7E0\],
+html.tdrive-dark .bg-\[\#FCE8E6\],
+html.tdrive-dark .bg-\[\#E6F4EA\] {
+  background-color: #282A2C !important;
+}
+
+html.tdrive-dark .text-\[\#B3261E\] {
+  color: #F2B8B5 !important;
+}
+
+html.tdrive-dark .text-\[\#137333\] {
+  color: #81C995 !important;
+}
+
+html.tdrive-dark .hover\:bg-\[\#F0F4F9\]:hover,
+html.tdrive-dark .hover\:bg-\[\#E8EDF5\]:hover,
+html.tdrive-dark .hover\:bg-\[\#EDF1FA\]:hover {
+  background-color: #2E3033 !important;
 }

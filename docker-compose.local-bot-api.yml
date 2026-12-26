@@ -1,0 +1,25 @@
+# Optional Self-Hosted Telegram Bot API Server for T-Drive
+# Raises Telegram Bot API limits from 20 MB getFile / 50 MB sendDocument up to 2 GB (64 MB adaptive chunks in T-Drive).
+#
+# Prerequisites:
+# 1. Get your personal TELEGRAM_API_ID and TELEGRAM_API_HASH from https://my.telegram.org
+# 2. Export them (or add them to .env) and start:
+#      docker compose -f docker-compose.local-bot-api.yml up -d
+# 3. Then set TELEGRAM_API_BASE=http://host.docker.internal:8081 in .env (or paste it into Settings -> Storage Vault -> Bot API Server URL).
+
+services:
+  telegram-bot-api:
+    image: aiogram/telegram-bot-api:latest
+    container_name: tdrive-local-bot-api
+    restart: unless-stopped
+    environment:
+      TELEGRAM_API_ID: "${TELEGRAM_API_ID}"
+      TELEGRAM_API_HASH: "${TELEGRAM_API_HASH}"
+      TELEGRAM_LOCAL: "1"
+    ports:
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - telegram_bot_api_data:/var/lib/telegram-bot-api
+
+volumes:
+  telegram_bot_api_data:

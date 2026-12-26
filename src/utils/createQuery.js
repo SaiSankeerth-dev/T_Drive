@@ -3,8 +3,8 @@ const createQuery = (owner, parent,sortBy, startAt, startAtDate,searchQuery, sta
     let query = {"metadata.owner": owner}
 
     if (searchQuery !== "") {
-
-        searchQuery = new RegExp(searchQuery, 'i')
+        const escaped = String(searchQuery).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        searchQuery = new RegExp(escaped, 'i')
 
         query = {...query, filename: searchQuery}
 

@@ -1,0 +1,34 @@
+services:
+  tdrive-backend:
+    build:
+      context: ./backend-rust
+      dockerfile: Dockerfile
+    container_name: tdrive-backend
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-3000}:3000"
+    env_file:
+      - .env
+    environment:
+      MONGODB_URL: "${MONGODB_URL:-mongodb://mongo:27017/tdrive}"
+      URL: "0.0.0.0"
+      HTTP_PORT: "3000"
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  mongo:
+    image: mongo:8
+    container_name: tdrive-mongo
+    restart: unless-stopped
+    volumes:
+      - tdrive_mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      timeout: 10s
+      interval: 10s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  tdrive_mongo_data:

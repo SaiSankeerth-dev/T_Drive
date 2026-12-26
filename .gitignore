@@ -27,3 +27,15 @@ docker-variables.env
 dist-frontend/
 dist-backend/
 stats.html
+backend-rust/target/
+backend-rust/.env
+backend-rust/.env.*
+.env.*
+!.env.example
+!src/config/.env.*.example
+!backend/config/.env.*.example
+.vercel/
+brag-project/
+*.log
+*.tmp
+*.bak

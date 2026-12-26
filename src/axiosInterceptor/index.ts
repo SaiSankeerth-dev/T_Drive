@@ -1,93 +1,53 @@
 import axios from "axios";
-import uuid from "uuid";
 import getBackendURL from "../utils/getBackendURL";
 
 let browserIDCheck = localStorage.getItem("browser-id");
+if (!browserIDCheck) {
+  browserIDCheck =
+    typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  localStorage.setItem("browser-id", browserIDCheck);
+}
 
-const sleep = () => {
-  return new Promise((resolve, reject) => {
-    setTimeout(() => {
-      resolve(true);
-    }, 150);
-  });
-};
+const axiosRetry = axios.create({
+  baseURL: getBackendURL(),
+  withCredentials: true,
+});
 
-const axiosRetry = axios.create({ baseURL: getBackendURL() });
-const axiosNoRetry = axios.create({ baseURL: getBackendURL() });
-const axios3 = axios.create({ baseURL: getBackendURL() });
+const axiosNoRetry = axios.create({
+  baseURL: getBackendURL(),
+  withCredentials: true,
+});
 
-axiosRetry.interceptors.request.use(
-  (config) => {
-    if (!browserIDCheck) {
-      browserIDCheck = uuid.v4();
-      localStorage.setItem("browser-id", browserIDCheck);
-    }
-
-    config.headers.uuid = browserIDCheck;
-
-    return config;
-  },
-  (error) => {
-    return Promise.reject(error);
-  }
-);
+axiosRetry.interceptors.request.use((config) => {
+  config.headers.uuid = browserIDCheck || "unknown";
+  return config;
+});
 
 axiosRetry.interceptors.response.use(
-  (response) => {
-    //console.log("axios interceptor successful")
-    return response;
-  },
-  (error) => {
-    return new Promise((resolve, reject) => {
-      let originalRequest = error.config;
+  (response) => response,
+  async (error) => {
+    const originalRequest = error?.config;
+    if (!error?.response || error.response.status !== 401 || !originalRequest) {
+      return Promise.reject(error);
+    }
+    if (
+      originalRequest._retried ||
+      originalRequest.url === "/user-service/get-token" ||
+      originalRequest.url === "/user-service/login" ||
+      originalRequest.url === "/user-service/create"
+    ) {
+      return Promise.reject(error);
+    }
 
-      if (error.response.status !== 401) {
-        return reject(error);
-      }
-
-      if (originalRequest.ran === true) {
-        //console.log("original request ran", error.config.url);
-        return reject(error);
-      }
-
-      if (error.config.url === "/user-service/get-token") {
-        //console.log("error url equal to refresh token route")
-        return reject();
-      }
-
-      if (!browserIDCheck) {
-        browserIDCheck = uuid.v4();
-        localStorage.setItem("browser-id", browserIDCheck);
-      }
-
-      axiosNoRetry
-        .post(
-          "/user-service/get-token",
-          {},
-          {
-            headers: {
-              uuid: browserIDCheck,
-            },
-          }
-        )
-        .then((cookieResponse) => {
-          // We need to sleep before requesting again, if not I believe
-          // The old request will still be open and it will not make a
-          // Brand new request sometimes, so it will log users out
-          // But adding a sleep function seems to fix this.
-          return sleep();
-        })
-        .then((sleepres) => {
-          return axios3(originalRequest);
-        })
-        .then((response) => {
-          resolve(response);
-        })
-        .catch((e) => {
-          //console.log("error");
-          return reject(error);
-        });
-    });
+    originalRequest._retried = true;
+    try {
+      await axiosNoRetry.post("/user-service/get-token");
+      return axiosRetry(originalRequest);
+    } catch {
+      return Promise.reject(error);
+    }
   }
 );
 

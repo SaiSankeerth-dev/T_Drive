@@ -2,9 +2,6 @@
   box-sizing: border-box;
 }
 
-html {
-}
-
 input[type="text"],
 input[type="email"],
 input[type="password"],
@@ -13,9 +10,10 @@ textarea {
 }
 
 body {
-  height: 100dvh;
-  width: 100vw;
-  overflow: hidden;
+  min-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
 }
 
 button {
@@ -24,21 +22,6 @@ button {
 
 button:disabled {
   cursor: default;
-}
-body,
-html {
-  margin: 0px;
-  padding: 0px;
-  & input[type="text"],
-  & input[type="submit"] {
-    outline: none;
-  }
-}
-body {
-  & * {
-    box-sizing: border-box;
-    font-family: sans-serif;
-  }
 }
 
 .dynamic-height {

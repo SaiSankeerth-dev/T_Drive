@@ -1,0 +1,29 @@
+{
+  "name": "T-Drive — Encrypted Cloud Storage",
+  "short_name": "T-Drive",
+  "description": "Self-hosted, end-to-end encrypted cloud drive backed by Telegram.",
+  "start_url": "/home",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F8FAFD",
+  "theme_color": "#0B57D0",
+  "categories": ["productivity", "utilities"],
+  "share_target": {
+    "action": "/home",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
