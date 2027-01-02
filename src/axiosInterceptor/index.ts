@@ -36,7 +36,8 @@ axiosRetry.interceptors.response.use(
       originalRequest._retried ||
       originalRequest.url === "/user-service/get-token" ||
       originalRequest.url === "/user-service/login" ||
-      originalRequest.url === "/user-service/create"
+      originalRequest.url === "/user-service/create" ||
+      originalRequest.url === "/user-service/guest-session"
     ) {
       return Promise.reject(error);
     }

@@ -137,6 +137,9 @@ export interface StorageSummary {
 export interface TelegramStatus {
   configured: boolean;
   userConfigured?: boolean;
+  chatConfigured?: boolean;
+  botUsername?: string;
+  frontendOnly?: boolean;
   isLocalBotApi?: boolean;
 }
 
@@ -148,6 +151,8 @@ export interface DetectedChat {
 
 export interface TelegramSetupResponse {
   configured?: boolean;
+  chatConfigured?: boolean;
+  botUsername?: string;
   needsChatSelection?: boolean;
   chats?: DetectedChat[];
 }

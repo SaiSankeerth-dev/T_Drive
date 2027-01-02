@@ -29,6 +29,7 @@ pub fn router() -> Router<AppState> {
         .route("/user-service/user-detailed", get(get_user_detailed))
         .route("/user-service/create", post(create_user))
         .route("/user-service/login", post(login))
+        .route("/user-service/guest-session", post(guest_session))
         .route("/user-service/logout", post(logout))
         .route("/user-service/logout-all", post(logout_all))
         .route("/user-service/get-token", post(refresh_token))
@@ -200,6 +201,113 @@ async fn create_user(
     };
 
     state.users().insert_one(&user_doc).await?;
+
+    let sealed_key = seal_user_key_for_cookie(&state.config.server_key, &user_key)?;
+    let (c_access, c_refresh, c_key) = build_auth_cookies(
+        access_token.clone(),
+        refresh_token,
+        sealed_key,
+        state.config.secure_cookies,
+    );
+    let jar = jar.add(c_access).add(c_refresh).add(c_key);
+
+    Ok((
+        jar,
+        Json(AuthResponse {
+            user: UserPublicDto::from(&user_doc),
+            access_token,
+        }),
+    ))
+}
+
+async fn guest_session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    jar: CookieJar,
+) -> Result<(CookieJar, Json<AuthResponse>), AppError> {
+    let email = "vault@tdrive.local".to_string();
+    let req_uuid = extract_uuid_header(&headers);
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let user_key: [u8; 32] = {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(b"tdrive-guest-vault-key:");
+        h.update(state.config.server_key.as_bytes());
+        h.finalize().into()
+    };
+
+    let existing = state.users().find_one(doc! { "email": &email }).await?;
+    let user_doc = if let Some(u) = existing {
+        u
+    } else {
+        let rand_pass = hex::encode(random_bytes::<24>());
+        let password_hash = hash_password(&rand_pass)?;
+        let kdf_salt = random_bytes::<16>();
+        let kek = derive_kek(&rand_pass, &kdf_salt)?;
+        let (wrapped_uk, wrapped_uk_nonce) = wrap_key(&kek, &user_key)?;
+        let now = DateTime::now();
+        let doc = UserDoc {
+            id: ObjectId::new(),
+            email: email.clone(),
+            password_hash,
+            kdf_salt: Binary {
+                subtype: bson::spec::BinarySubtype::Generic,
+                bytes: kdf_salt.to_vec(),
+            },
+            wrapped_user_key: Binary {
+                subtype: bson::spec::BinarySubtype::Generic,
+                bytes: wrapped_uk,
+            },
+            wrapped_user_key_nonce: Binary {
+                subtype: bson::spec::BinarySubtype::Generic,
+                bytes: wrapped_uk_nonce.to_vec(),
+            },
+            telegram_config: None,
+            tokens: vec![],
+            temp_tokens: vec![],
+            token_version: 0,
+            email_notifications: false,
+            preferred_language: None,
+            email_verified: true,
+            totp_enabled: false,
+            totp_secret: None,
+            totp_recovery_hashes: vec![],
+            telegram_bot_update_offset: 0,
+            created_at: now,
+            updated_at: now,
+        };
+        let _ = state.users().insert_one(&doc).await;
+        state
+            .users()
+            .find_one(doc! { "email": &email })
+            .await?
+            .unwrap_or(doc)
+    };
+
+    let user_id_hex = user_doc.id.to_hex();
+    let access_token = sign_access_token(
+        &state.config.password_access,
+        &user_id_hex,
+        &user_doc.email,
+        user_doc.token_version,
+    )?;
+    let refresh_token =
+        sign_refresh_token(&state.config.password_refresh, &user_id_hex, &req_uuid, now_ms)?;
+    let entry = RefreshTokenEntry {
+        uuid: req_uuid,
+        token_hash: sha256_hex(refresh_token.as_bytes()),
+        time: now_ms,
+    };
+    let _ = state
+        .users()
+        .update_one(
+            doc! { "_id": user_doc.id },
+            doc! {
+                "$push": { "tokens": bson::to_bson(&entry).map_err(|e| AppError::Internal(e.to_string()))? },
+                "$set": { "updatedAt": DateTime::now() }
+            },
+        )
+        .await;
 
     let sealed_key = seal_user_key_for_cookie(&state.config.server_key, &user_key)?;
     let (c_access, c_refresh, c_key) = build_auth_cookies(

@@ -24,6 +24,61 @@ import {
 export const apiBase = () => getBackendURL();
 
 // Auth
+export const guestSessionAPI = async (): Promise<{
+  user: TDriveUser;
+  accessToken: string;
+}> => {
+  const { data } = await axios.post("/user-service/guest-session");
+  return data;
+};
+
+export interface LocalVaultConfig {
+  botToken: string;
+  chatId: string;
+  botUsername?: string;
+  configured: boolean;
+}
+
+const LOCAL_VAULT_STORAGE_KEY = "tdrive.localVaultConfig";
+
+export const readLocalVaultConfig = (): LocalVaultConfig | null => {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_VAULT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LocalVaultConfig>;
+    if (!parsed || typeof parsed.botToken !== "string" || !parsed.botToken.trim()) {
+      return null;
+    }
+    return {
+      botToken: parsed.botToken.trim(),
+      chatId: typeof parsed.chatId === "string" ? parsed.chatId.trim() : "",
+      botUsername: typeof parsed.botUsername === "string" ? parsed.botUsername : undefined,
+      configured: true,
+    };
+  } catch {
+    return null;
+  }
+};
+
+export const saveLocalVaultConfig = (cfg: LocalVaultConfig): void => {
+  try {
+    window.localStorage.setItem(LOCAL_VAULT_STORAGE_KEY, JSON.stringify(cfg));
+  } catch {
+    // ignore storage quota errors
+  }
+};
+
+export const clearLocalVaultConfig = (): void => {
+  try {
+    window.localStorage.removeItem(LOCAL_VAULT_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+};
+
+export const isHtmlLikePayload = (val: unknown): boolean =>
+  typeof val === "string" && /<!doctype html|<html/i.test(val);
+
 export const getUserAPI = async (): Promise<TDriveUser> => {
   const { data } = await axios.get("/user-service/user");
   return data;

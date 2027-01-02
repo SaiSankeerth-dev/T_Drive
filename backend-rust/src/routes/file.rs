@@ -2570,7 +2570,8 @@ async fn setup_telegram(
         .ok_or_else(|| AppError::NotFound("User not found".to_string()))?;
 
     // Security check: changing an already-connected Telegram Bot Token requires verifying current password
-    if user.telegram_config.is_some() {
+    // for regular email/password accounts (skipped for the passwordless single-vault guest account).
+    if user.telegram_config.is_some() && user.email != "vault@tdrive.local" {
         let supplied = body
             .current_password
             .as_deref()
@@ -2621,17 +2622,17 @@ async fn setup_telegram(
             .storage
             .client()
             .get_updates(&effective_api_base, &token)
-            .await?;
+            .await
+            .unwrap_or_default();
 
         if chats.is_empty() {
             if let Some(existing_cfg) = user.telegram_config.as_ref() {
-                chosen_chat_id = Some(existing_cfg.chat_id.clone());
-            } else {
-                return Err(AppError::BadRequest(
-                    "Bot token verified! Now create a private Telegram group, add your bot as admin, send /start inside that group, and click Save again — or enter Chat ID manually."
-                        .to_string(),
-                ));
+                if !existing_cfg.chat_id.trim().is_empty() {
+                    chosen_chat_id = Some(existing_cfg.chat_id.clone());
+                }
             }
+            // Chat ID is optional: leave empty so T-Drive opens immediately and the user
+            // can add/auto-detect a storage group later in Settings -> Storage Vault.
         } else {
             // Prefer group/supergroup/channel over private DM if available
             let group_chats: Vec<_> = chats
@@ -2652,12 +2653,16 @@ async fn setup_telegram(
         }
     }
 
-    let chat_id = chosen_chat_id.unwrap();
-    let chat_info = state
-        .storage
-        .client()
-        .get_chat(&effective_api_base, &token, &chat_id)
-        .await?;
+    let (resolved_chat_id, chat_configured) = if let Some(cid) = chosen_chat_id {
+        let chat_info = state
+            .storage
+            .client()
+            .get_chat(&effective_api_base, &token, &cid)
+            .await?;
+        (chat_info.chat_id, true)
+    } else {
+        (String::new(), false)
+    };
 
     // Encrypt bot token with userKey (which is NEVER stored in MongoDB!)
     let (enc_token, enc_nonce) = wrap_bytes(&auth.user_key, token.as_bytes())?;
@@ -2670,7 +2675,7 @@ async fn setup_telegram(
             subtype: bson::spec::BinarySubtype::Generic,
             bytes: enc_nonce.to_vec(),
         },
-        chat_id: chat_info.chat_id.clone(),
+        chat_id: resolved_chat_id.clone(),
         bot_username: bot.username.clone(),
         api_base: custom_api_base,
         updated_at: DateTime::now(),
@@ -2689,22 +2694,27 @@ async fn setup_telegram(
         )
         .await?;
 
-    let new_creds = TelegramCredentials {
-        bot_token: token,
-        chat_id: chat_info.chat_id,
-        api_base: effective_api_base,
+    let sync_summary = if chat_configured {
+        let new_creds = TelegramCredentials {
+            bot_token: token,
+            chat_id: resolved_chat_id,
+            api_base: effective_api_base,
+        };
+        crate::services::vault_sync::sync_vault_from_telegram(
+            &state,
+            &auth.user_id,
+            &auth.user_key,
+            &new_creds,
+        )
+        .await
+        .ok()
+    } else {
+        None
     };
-    let sync_summary = crate::services::vault_sync::sync_vault_from_telegram(
-        &state,
-        &auth.user_id,
-        &auth.user_key,
-        &new_creds,
-    )
-    .await
-    .ok();
 
     Ok(Json(serde_json::json!({
         "configured": true,
+        "chatConfigured": chat_configured,
         "syncedFiles": sync_summary.as_ref().map(|s| s.synced_files).unwrap_or(0),
         "syncedFolders": sync_summary.as_ref().map(|s| s.synced_folders).unwrap_or(0),
     })))
@@ -2743,6 +2753,7 @@ async fn get_telegram_status(
                 return Ok(Json(serde_json::json!({
                     "configured": true,
                     "userConfigured": true,
+                    "chatConfigured": !tcfg.chat_id.trim().is_empty(),
                     "isLocalBotApi": !effective_api_base.contains("api.telegram.org"),
                 })));
             }

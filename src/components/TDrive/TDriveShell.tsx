@@ -69,6 +69,7 @@ import {
   addSharedDriveMemberAPI,
   assignProjectAPI,
   cancelResumableUploadAPI,
+  clearLocalVaultConfig,
   computeFileSha256Hex,
   copyFileAPI,
   createDocAPI,
@@ -104,7 +105,9 @@ import {
   getTelegramStatusAPI,
   getThumbnailUrl,
   getUserAPI,
+  guestSessionAPI,
   initResumableUploadAPI,
+  isHtmlLikePayload,
   listComputersAPI,
   listFilesAPI,
   listFoldersAPI,
@@ -114,6 +117,7 @@ import {
   makePublicAPI,
   pingComputerSyncAPI,
   purgeExpiredTrashAPI,
+  readLocalVaultConfig,
   registerComputerAPI,
   renameFileAPI,
   renameFolderAPI,
@@ -630,19 +634,75 @@ export const TDriveShell: React.FC = () => {
 
   const currentFolderId = activeView === "folder" ? params.id || "/" : "/";
 
-  // Boot session + Telegram gate check
+  // Boot session + Telegram gate check (passwordless: Bot Token + optional Chat ID only)
+  const makeLocalUser = (chatConfigured: boolean): TDriveUser => ({
+    _id: "local-vault",
+    email: "vault@tdrive.local",
+    emailVerified: true,
+    totpEnabled: false,
+    telegramConfigured: true,
+    createdAt: new Date().toISOString(),
+    ...(chatConfigured ? {} : {}),
+  });
+
   const loadBoot = useCallback(async () => {
+    const fallbackLocalMode = () => {
+      const saved = readLocalVaultConfig();
+      if (saved) {
+        setUser(makeLocalUser(Boolean(saved.chatId)));
+        setTgStatus({
+          configured: true,
+          userConfigured: true,
+          chatConfigured: Boolean(saved.chatId),
+          botUsername: saved.botUsername,
+          frontendOnly: true,
+        });
+      } else {
+        setUser(null);
+        setTgStatus({ configured: false, userConfigured: false, frontendOnly: true });
+      }
+    };
+
     try {
-      const [u, status] = await Promise.all([getUserAPI(), getTelegramStatusAPI()]);
+      let u: TDriveUser;
+      try {
+        u = await getUserAPI();
+      } catch (err) {
+        const status = (err as { response?: { status?: number; data?: unknown } })?.response?.status;
+        const data = (err as { response?: { data?: unknown } })?.response?.data;
+        if (status === 401) {
+          const guest = await guestSessionAPI();
+          u = guest.user;
+        } else if (!status || status === 404 || status === 405 || isHtmlLikePayload(data)) {
+          fallbackLocalMode();
+          return;
+        } else {
+          throw err;
+        }
+      }
+
+      if (isHtmlLikePayload(u) || !u || typeof u !== "object") {
+        fallbackLocalMode();
+        return;
+      }
+
+      const status = await getTelegramStatusAPI();
+      if (isHtmlLikePayload(status) || !status || typeof status !== "object") {
+        fallbackLocalMode();
+        return;
+      }
+
       setUser(u);
       setTgStatus(status);
-      listProjectsAPI().then(setProjects).catch(() => {});
+      if (status.configured) {
+        listProjectsAPI().then(setProjects).catch(() => {});
+      }
     } catch {
-      navigate("/", { replace: true });
+      fallbackLocalMode();
     } finally {
       setBooting(false);
     }
-  }, [navigate]);
+  }, []);
 
   useEffect(() => {
     loadBoot();
@@ -650,6 +710,7 @@ export const TDriveShell: React.FC = () => {
 
   const refreshStorageInFlightRef = useRef<Promise<void> | null>(null);
   const refreshStorage = useCallback(async () => {
+    if (tgStatus?.frontendOnly) return;
     if (refreshStorageInFlightRef.current) {
       return refreshStorageInFlightRef.current;
     }
@@ -670,7 +731,7 @@ export const TDriveShell: React.FC = () => {
     })();
     refreshStorageInFlightRef.current = p;
     return p;
-  }, []);
+  }, [tgStatus?.frontendOnly]);
 
   useEffect(() => {
     if (activeView !== "search") {
@@ -680,7 +741,7 @@ export const TDriveShell: React.FC = () => {
   }, [activeView]);
 
   const refreshView = useCallback(async () => {
-    if (!tgStatus?.configured) return;
+    if (!tgStatus?.configured || tgStatus.frontendOnly) return;
     setLoadingData(true);
     setSelected(null);
     try {
@@ -1022,9 +1083,15 @@ export const TDriveShell: React.FC = () => {
 
   // Automatic initial cross-device vault sync + restore interrupted uploads on load (notify once per session)
   useEffect(() => {
-    if (tgStatus?.configured && !initialVaultSyncDoneRef.current) {
+    if (
+      tgStatus?.configured &&
+      !tgStatus.frontendOnly &&
+      !initialVaultSyncDoneRef.current
+    ) {
       initialVaultSyncDoneRef.current = true;
-      void handleSyncVault(true);
+      if (tgStatus.chatConfigured !== false) {
+        void handleSyncVault(true);
+      }
       void getResumableSessionsAPI()
         .then((sessions) => {
           let dismissed = new Set<string>();
@@ -1857,12 +1924,14 @@ export const TDriveShell: React.FC = () => {
   const handleLogout = async () => {
     await logoutAPI().catch(() => {});
     await clearOfflineCache().catch(() => {});
+    clearLocalVaultConfig();
     try {
       localStorage.removeItem("tdrive-recent-searches");
     } catch {
       // ignore storage errors
     }
-    navigate("/", { replace: true });
+    setUser(null);
+    setTgStatus({ configured: false, userConfigured: false });
   };
 
   const handleCopyShareLink = async (file: TDriveFile) => {
@@ -2215,19 +2284,38 @@ export const TDriveShell: React.FC = () => {
     );
   }
 
-  // HARD GATE: without Telegram configured, T-Drive cannot open
-  if (user && tgStatus && !tgStatus.configured) {
+  // Only require Bot Token to open T-Drive (no email/password login, Chat ID is optional)
+  if (tgStatus && !tgStatus.configured) {
     return (
       <>
         <ToastContainer position="bottom-right" />
         <TelegramSetupGate
-          userEmail={user.email}
-          onConnected={async () => {
-            const st = await getTelegramStatusAPI();
+          onConnected={async (info) => {
+            if (info?.frontendOnly) {
+              setUser(makeLocalUser(Boolean(info.chatConfigured)));
+              setTgStatus({
+                configured: true,
+                userConfigured: true,
+                chatConfigured: Boolean(info.chatConfigured),
+                botUsername: info.botUsername,
+                frontendOnly: true,
+              });
+              toast.success(
+                info.chatConfigured
+                  ? "Telegram Bot connected! T-Drive is open."
+                  : "Bot Token saved! T-Drive is open — Chat ID can be added anytime in Settings."
+              );
+              return;
+            }
+            const [u, st] = await Promise.all([getUserAPI(), getTelegramStatusAPI()]);
+            setUser(u);
             setTgStatus(st);
-            toast.success("Telegram storage connected! Welcome to T-Drive.");
+            toast.success(
+              st.chatConfigured === false
+                ? "Bot connected! T-Drive is open — add a Chat ID in Settings whenever you're ready to upload."
+                : "Telegram storage connected! Welcome to T-Drive."
+            );
           }}
-          onLogout={handleLogout}
         />
       </>
     );
@@ -3477,6 +3565,27 @@ export const TDriveShell: React.FC = () => {
                 <span>{tr(lang, "offlineMode")} ({offlineIds.size} cached)</span>
               </div>
             )}
+
+            {/* Optional Chat ID / Standalone Frontend notice banner */}
+            {activeView !== "settings" &&
+              (tgStatus?.frontendOnly || tgStatus?.chatConfigured === false) && (
+                <div className="mt-3 px-4 py-2.5 rounded-xl bg-[#EDF2FA] border border-[#C2E7FF] text-xs text-[#001D35] flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    {tgStatus?.frontendOnly
+                      ? tgStatus.chatConfigured
+                        ? "Bot Token & Chat ID saved in browser (standalone preview mode). Connect a hosted T-Drive backend via VITE_BACKEND_URL to upload & store encrypted files."
+                        : "Bot Token saved in browser (Chat ID optional). Set Chat ID in Settings → Storage Vault and connect VITE_BACKEND_URL for full encrypted storage."
+                      : "Bot Token connected without a Chat ID. Add your bot to a private Telegram group and send /start, or enter Chat ID in Settings → Storage Vault before uploading."}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => navigate("/settings")}
+                    className="px-3 py-1 rounded-full bg-white border border-[#C2E7FF] text-[#0B57D0] font-medium hover:bg-[#D3E3FD] shrink-0"
+                  >
+                    Open Settings
+                  </button>
+                </div>
+              )}
 
             {/* Trash notice banner */}
             {activeView === "trash" && (

@@ -6,7 +6,7 @@
   "outputDirectory": "dist-frontend",
   "rewrites": [
     {
-      "source": "/((?!assets/|images/|manifest\\.json|sw\\.js|favicon\\.svg).*)",
+      "source": "/((?!assets/|images/|manifest\\.json|sw\\.js|favicon\\.svg|user-service/|file-service/|folder-service/|shared-drive-service/|project-service/|computer-service/).*)",
       "destination": "/index.html"
     }
   ],

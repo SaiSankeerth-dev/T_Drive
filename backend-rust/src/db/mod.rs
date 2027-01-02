@@ -243,6 +243,12 @@ impl AppState {
                         let bot_token = String::from_utf8(token_bytes).map_err(|_| {
                             AppError::Internal("Decrypted bot token is not valid UTF-8".to_string())
                         })?;
+                        if tcfg.chat_id.trim().is_empty() {
+                            return Err(AppError::BadRequest(
+                                "Telegram Bot is connected, but no Chat ID is set yet. Add your bot to a private group and send /start, or enter Chat ID in Settings -> Storage Vault."
+                                    .to_string(),
+                            ));
+                        }
                         return Ok(TelegramCredentials {
                             bot_token,
                             chat_id: tcfg.chat_id,

@@ -6,60 +6,188 @@ import {
   Eye,
   EyeOff,
   KeyRound,
-  LogOut,
-  MessageSquarePlus,
   Send,
   ShieldCheck,
 } from "lucide-react";
-import { setupTelegramAPI } from "../../api/tdrive";
+import {
+  guestSessionAPI,
+  isHtmlLikePayload,
+  saveLocalVaultConfig,
+  setupTelegramAPI,
+} from "../../api/tdrive";
 import { DetectedChat } from "../../types/tdrive";
 import { TDriveLogo } from "./TDriveLogo";
 
 interface TelegramSetupGateProps {
-  userEmail: string;
-  onConnected: () => void;
-  onLogout: () => void;
+  onConnected: (info?: { frontendOnly?: boolean; chatConfigured?: boolean; botUsername?: string }) => void;
 }
 
+const isValidBotTokenFormat = (token: string): boolean => {
+  const parts = token.split(":");
+  return (
+    parts.length === 2 &&
+    parts[0].length >= 5 &&
+    /^\d+$/.test(parts[0]) &&
+    parts[1].length >= 16 &&
+    !/\s/.test(token)
+  );
+};
+
 export const TelegramSetupGate: React.FC<TelegramSetupGateProps> = ({
-  userEmail,
   onConnected,
-  onLogout,
 }) => {
   const [botToken, setBotToken] = useState("");
   const [chatId, setChatId] = useState("");
   const [showToken, setShowToken] = useState(false);
-  const [showManualChatId, setShowManualChatId] = useState(false);
   const [detectedChats, setDetectedChats] = useState<DetectedChat[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
+  const connectBrowserLocal = async (token: string, rawChatId: string) => {
+    let botUsername: string | undefined;
+    let resolvedChatId = rawChatId.trim();
+
+    // Best-effort browser verification against Telegram Bot API
+    try {
+      const meResp = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/getMe`);
+      if (meResp.ok) {
+        const meJson = (await meResp.json()) as {
+          ok?: boolean;
+          result?: { username?: string };
+        };
+        if (meJson.ok === false) {
+          throw new Error("INVALID_TOKEN");
+        }
+        botUsername = meJson.result?.username;
+      } else if (meResp.status === 401 || meResp.status === 404) {
+        throw new Error("INVALID_TOKEN");
+      }
+    } catch (e) {
+      if (e instanceof Error && e.message === "INVALID_TOKEN") {
+        setError("Telegram rejected that Bot Token. Double-check the token from @BotFather.");
+        return;
+      }
+      // CORS/offline fallback: keep valid format and open T-Drive
+    }
+
+    // Best-effort auto-detect Chat ID if omitted (never blocks opening T-Drive)
+    if (!resolvedChatId) {
+      try {
+        const updResp = await fetch(
+          `https://api.telegram.org/bot${encodeURIComponent(token)}/getUpdates?limit=25`
+        );
+        if (updResp.ok) {
+          const updJson = (await updResp.json()) as {
+            ok?: boolean;
+            result?: Array<{
+              message?: { chat?: { id?: number; type?: string; title?: string } };
+              channel_post?: { chat?: { id?: number; type?: string; title?: string } };
+            }>;
+          };
+          const seen = new Map<string, DetectedChat>();
+          for (const u of updJson.result || []) {
+            const c = u.message?.chat || u.channel_post?.chat;
+            if (!c || c.id === undefined) continue;
+            const idStr = String(c.id);
+            if (!seen.has(idStr)) {
+              seen.set(idStr, {
+                chatId: idStr,
+                type: c.type || "group",
+                title: c.title || `Chat ${idStr}`,
+              });
+            }
+          }
+          const groups = Array.from(seen.values()).filter(
+            (c) => c.type === "group" || c.type === "supergroup" || c.type === "channel"
+          );
+          if (groups.length === 1) {
+            resolvedChatId = groups[0].chatId;
+          } else if (seen.size === 1) {
+            resolvedChatId = Array.from(seen.values())[0].chatId;
+          }
+        }
+      } catch {
+        // optional auto-detect only
+      }
+    }
+
+    saveLocalVaultConfig({
+      botToken: token,
+      chatId: resolvedChatId,
+      botUsername,
+      configured: true,
+    });
+    onConnected({
+      frontendOnly: true,
+      chatConfigured: Boolean(resolvedChatId),
+      botUsername,
+    });
+  };
+
   const handleSave = async (overrideChatId?: string) => {
     setError("");
     const token = botToken.trim();
-    if (!token || !token.includes(":")) {
+    const chosenChat = (overrideChatId ?? chatId).trim();
+
+    if (!isValidBotTokenFormat(token)) {
       setError(
-        "Paste your Telegram Bot Token from @BotFather (example format: 1234567890:AAH...)."
+        "Paste a valid Telegram Bot Token from @BotFather (example format: 1234567890:AAH...)."
       );
       return;
     }
 
     try {
       setSaving(true);
-      const res = await setupTelegramAPI(token, overrideChatId ?? chatId);
+      let res;
+      try {
+        res = await setupTelegramAPI(token, chosenChat || undefined);
+      } catch (firstErr) {
+        if (firstErr instanceof AxiosError && firstErr.response?.status === 401) {
+          await guestSessionAPI();
+          res = await setupTelegramAPI(token, chosenChat || undefined);
+        } else {
+          throw firstErr;
+        }
+      }
+
+      if (isHtmlLikePayload(res)) {
+        await connectBrowserLocal(token, chosenChat);
+        return;
+      }
+
       if (res.needsChatSelection && res.chats?.length) {
         setDetectedChats(res.chats);
         return;
       }
       if (res.configured) {
-        onConnected();
+        onConnected({
+          frontendOnly: false,
+          chatConfigured: res.chatConfigured ?? true,
+          botUsername: res.botUsername,
+        });
+        return;
       }
+
+      // Unexpected empty/SPA response -> fall back to browser-local vault mode
+      await connectBrowserLocal(token, chosenChat);
     } catch (err) {
       if (err instanceof AxiosError) {
-        const msg = (err.response?.data as { error?: string } | undefined)?.error;
-        setError(msg || "Could not verify Telegram bot token or chat.");
+        const status = err.response?.status;
+        const rawData = err.response?.data;
+        if (
+          !err.response ||
+          status === 404 ||
+          status === 405 ||
+          isHtmlLikePayload(rawData)
+        ) {
+          // No Rust backend connected (e.g. standalone Vercel deployment) -> save locally & open T-Drive
+          await connectBrowserLocal(token, chosenChat);
+          return;
+        }
+        const msg = (rawData as { error?: string } | undefined)?.error;
+        setError(msg || "Could not verify Telegram bot token.");
       } else {
-        setError("Unexpected error contacting T-Drive backend.");
+        await connectBrowserLocal(token, chosenChat);
       }
     } finally {
       setSaving(false);
@@ -68,19 +196,11 @@ export const TelegramSetupGate: React.FC<TelegramSetupGateProps> = ({
 
   return (
     <div className="min-h-screen bg-[#F0F4F9] flex flex-col">
-      {/* Minimal top bar */}
       <header className="px-6 py-4 flex items-center justify-between">
         <TDriveLogo size={34} />
-        <div className="flex items-center gap-3 text-sm text-[#444746]">
-          <span className="hidden sm:inline">{userEmail}</span>
-          <button
-            onClick={onLogout}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#E8EDF5] text-xs font-medium text-[#1F1F1F]"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Sign out
-          </button>
-        </div>
+        <span className="text-xs font-medium text-[#444746] px-3 py-1 rounded-full bg-white border border-[#E1E5EA]">
+          No login required
+        </span>
       </header>
 
       <main className="flex-1 flex items-center justify-center px-4 pb-10">
@@ -89,14 +209,15 @@ export const TelegramSetupGate: React.FC<TelegramSetupGateProps> = ({
           <div className="lg:col-span-6 p-8 bg-[#F8FAFD] border-b lg:border-b-0 lg:border-r border-[#E1E5EA]">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#C2E7FF] text-[#001D35] text-xs font-medium">
               <Send className="w-3.5 h-3.5" />
-              One-time setup required to open T-Drive
+              Bot Token only · Chat ID optional
             </div>
             <h1 className="mt-4 text-2xl font-normal text-[#1F1F1F]">
               Connect your free Telegram storage vault
             </h1>
             <p className="mt-2 text-sm text-[#444746]">
-              T-Drive stores all your files encrypted in your own private Telegram group—never on
-              Google Cloud or our disk. Follow these 3 quick steps:
+              No account or password needed. Paste your Telegram Bot Token to open T-Drive
+              immediately. Chat ID is optional—T-Drive auto-detects it when available, or you can
+              set it later in Settings.
             </p>
 
             <ol className="mt-6 space-y-5 text-sm">
@@ -118,8 +239,7 @@ export const TelegramSetupGate: React.FC<TelegramSetupGateProps> = ({
                       <ExternalLink className="w-3 h-3" />
                     </a>{" "}
                     on Telegram, send <code className="px-1.5 py-0.5 bg-[#E9EEF6] rounded">/newbot</code>,
-                    choose a name &amp; username ending in <code>bot</code>, and copy the{" "}
-                    <strong>HTTP API Token</strong>.
+                    and copy the <strong>HTTP API Token</strong>.
                   </p>
                 </div>
               </li>
@@ -130,24 +250,12 @@ export const TelegramSetupGate: React.FC<TelegramSetupGateProps> = ({
                 </span>
                 <div>
                   <p className="font-medium text-[#1F1F1F]">
-                    Create a Private Group &amp; Make Bot Admin
+                    Optional: Add Bot to a Private Group
                   </p>
                   <p className="text-[#444746] text-xs mt-1 leading-relaxed">
-                    Open{" "}
-                    <a
-                      href="https://web.telegram.org/"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-[#0B57D0] font-medium underline inline-flex items-center gap-0.5"
-                    >
-                      Telegram Web / App
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                    , create a private group (e.g. <em>T-Drive Vault</em>), add your bot as a member,
-                    promote it to <strong>Administrator</strong> (with{" "}
-                    <em>Delete Messages</em> enabled), and send{" "}
-                    <code className="px-1.5 py-0.5 bg-[#E9EEF6] rounded">/start</code> inside that
-                    group.
+                    To upload files, add your bot as Admin in a private Telegram group and send{" "}
+                    <code className="px-1.5 py-0.5 bg-[#E9EEF6] rounded">/start</code> inside it (or
+                    paste the Chat ID on the right). You can skip this and open T-Drive right away.
                   </p>
                 </div>
               </li>
@@ -157,11 +265,9 @@ export const TelegramSetupGate: React.FC<TelegramSetupGateProps> = ({
                   3
                 </span>
                 <div>
-                  <p className="font-medium text-[#1F1F1F]">Paste Bot Token &amp; Click Save</p>
+                  <p className="font-medium text-[#1F1F1F]">Click Save &amp; Open T-Drive</p>
                   <p className="text-[#444746] text-xs mt-1 leading-relaxed">
-                    Paste your token on the right and click <strong>Save &amp; Open T-Drive</strong>.
-                    T-Drive will verify your bot, auto-detect your group chat, encrypt your token
-                    with your session key, and open T-Drive automatically.
+                    T-Drive opens straight into your workspace—no sign-up or login screen.
                   </p>
                 </div>
               </li>
@@ -170,25 +276,33 @@ export const TelegramSetupGate: React.FC<TelegramSetupGateProps> = ({
             <div className="mt-6 p-3.5 rounded-xl bg-white border border-[#E1E5EA] flex items-start gap-2.5 text-xs text-[#444746]">
               <ShieldCheck className="w-4 h-4 text-[#0B57D0] shrink-0 mt-0.5" />
               <span>
-                Your bot token is encrypted before saving and never shown again in T-Drive.
+                When connected to a T-Drive backend, your bot token is encrypted with your vault key
+                and never shown again.
               </span>
             </div>
           </div>
 
-          {/* Token Input & Save Box */}
+          {/* Token Input & Optional Chat ID */}
           <div className="lg:col-span-6 p-8 flex flex-col justify-center">
             <h2 className="text-lg font-medium text-[#1F1F1F] flex items-center gap-2">
               <KeyRound className="w-5 h-5 text-[#0B57D0]" />
-              Paste Telegram Bot Token
+              Open T-Drive
             </h2>
             <p className="text-xs text-[#444746] mt-1">
-              T-Drive stays locked until a valid bot and storage group are connected.
+              Enter your Bot Token. Leave Chat ID blank if you want to open T-Drive first and set it
+              later.
             </p>
 
-            <div className="mt-5 space-y-4">
+            <form
+              className="mt-5 space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleSave();
+              }}
+            >
               <div>
                 <label className="block text-xs font-medium text-[#444746] mb-1.5">
-                  Telegram Bot Token
+                  Telegram Bot Token <span className="text-[#B3261E]">*</span>
                 </label>
                 <div className="relative">
                   <input
@@ -197,6 +311,7 @@ export const TelegramSetupGate: React.FC<TelegramSetupGateProps> = ({
                     onChange={(e) => setBotToken(e.target.value)}
                     placeholder="1234567890:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
                     className="w-full pr-10 pl-3.5 py-2.5 rounded-xl border border-[#747775] text-sm font-mono focus:outline-none focus:border-[#0B57D0] focus:ring-1 focus:ring-[#0B57D0]"
+                    required
                   />
                   <button
                     type="button"
@@ -210,31 +325,16 @@ export const TelegramSetupGate: React.FC<TelegramSetupGateProps> = ({
               </div>
 
               <div>
-                <button
-                  type="button"
-                  onClick={() => setShowManualChatId((v) => !v)}
-                  className="text-xs font-medium text-[#0B57D0] hover:underline inline-flex items-center gap-1"
-                >
-                  <MessageSquarePlus className="w-3.5 h-3.5" />
-                  {showManualChatId
-                    ? "Hide manual Chat ID"
-                    : "Optional: enter Group Chat ID manually"}
-                </button>
-
-                {showManualChatId && (
-                  <div className="mt-2">
-                    <label className="block text-xs font-medium text-[#444746] mb-1">
-                      Private Group Chat ID (accepts -100..., bare group number, or web.telegram.org / t.me/c link)
-                    </label>
-                    <input
-                      type="text"
-                      value={chatId}
-                      onChange={(e) => setChatId(e.target.value)}
-                      placeholder="-1001234567890 or https://web.telegram.org/k/#-1234567890"
-                      className="w-full px-3.5 py-2 rounded-xl border border-[#C4C7C5] text-sm font-mono focus:outline-none focus:border-[#0B57D0]"
-                    />
-                  </div>
-                )}
+                <label className="block text-xs font-medium text-[#444746] mb-1.5">
+                  Group Chat ID <span className="text-[#5F6368] font-normal">(optional)</span>
+                </label>
+                <input
+                  type="text"
+                  value={chatId}
+                  onChange={(e) => setChatId(e.target.value)}
+                  placeholder="-1001234567890 (leave blank to open anyway)"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C4C7C5] text-sm font-mono focus:outline-none focus:border-[#0B57D0]"
+                />
               </div>
 
               {detectedChats.length > 0 && (
@@ -249,7 +349,7 @@ export const TelegramSetupGate: React.FC<TelegramSetupGateProps> = ({
                         type="button"
                         onClick={() => {
                           setChatId(c.chatId);
-                          handleSave(c.chatId);
+                          void handleSave(c.chatId);
                         }}
                         className="w-full text-left px-3 py-2 rounded-lg bg-white hover:bg-[#D3E3FD] border border-[#C2E7FF] text-xs flex items-center justify-between"
                       >
@@ -270,15 +370,14 @@ export const TelegramSetupGate: React.FC<TelegramSetupGateProps> = ({
               )}
 
               <button
-                type="button"
+                type="submit"
                 disabled={saving}
-                onClick={() => handleSave()}
                 className="w-full py-3 rounded-full bg-[#0B57D0] hover:bg-[#0842A0] disabled:opacity-60 text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                {saving ? "Verifying & connecting..." : "Save & Open T-Drive"}
+                {saving ? "Connecting..." : "Save & Open T-Drive"}
               </button>
-            </div>
+            </form>
           </div>
         </div>
       </main>

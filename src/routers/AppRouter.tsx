@@ -1,13 +1,12 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { PublicDownloadPage } from "../components/TDrive/PublicDownloadPage";
-import { TDriveAuthPage } from "../components/TDrive/TDriveAuthPage";
 import { TDriveShell } from "../components/TDrive/TDriveShell";
 
 const AppRouter = () => {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<TDriveAuthPage />} />
+        <Route path="/" element={<Navigate to="/home" replace />} />
         <Route
           path="/public-download/:id/:tempToken"
           element={<PublicDownloadPage />}
